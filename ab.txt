@@ -1,0 +1,584 @@
+// =====================================================================
+//  acrobat_actions_additions.js
+//  Not a runnable script: copy each block to the place named in its header.
+//
+//  [1] HELPERS ........ paste ABOVE  "var actions = ["
+//  [2] FIXED CHUNKS ... REPLACE your existing chunk of the same name
+//  [3] NEW CHUNKS ..... paste anywhere INSIDE the actions array
+//  [4] MENU + RUNNER .. REPLACE everything from  "var labels = [];"  to the end
+//
+//  Everything between a ">>>>> PASTE START" line and the matching
+//  "<<<<< PASTE END" line is the code to copy.
+// =====================================================================
+
+
+//>>>>> PASTE START [1] helpers  (put above "var actions = [")
+var AUTHOR   = "U355691";
+var OPACITY  = 0.30499267578125;
+var DIFF_DIR = "/c/Users/U355691/Downloads/jo/diff/";
+var COLORS   = { magenta: [1,0,1], yellow: [1,1,0], cyan: [0,1,1], green: [0,1,0], blue: [0,0,1] };
+
+// Links, form widgets etc. are not comments: never bulk-delete or unhide them.
+var NOT_COMMENTS = { Link: 1, Widget: 1, Popup: 1, Screen: 1, Movie: 1 };
+function isComment(a) { return !NOT_COMMENTS[a.type]; }
+
+function confirmYes(msg) { return app.alert(msg, 2, 2, "Confirm") === 4; }   // 4 = Yes, 3 = No
+
+function allAnnots(doc)  { doc.syncAnnotScan(); return doc.getAnnots() || []; }
+function commentsOf(doc) { return allAnnots(doc).filter(isComment); }
+
+function destroyList(list) {                       // backwards, so indexes never shift
+    for (var i = list.length - 1; i >= 0; i--) list[i].destroy();
+}
+
+// Selected comments if any; otherwise ask, then use every comment.
+function targetAnnots(doc, verb) {
+    var sel = doc.selectedAnnots;
+    if (sel && sel.length) return sel;
+    var all = allAnnots(doc);
+    if (!all.length) return [];
+    return confirmYes("No comments are selected.\n" + verb + " ALL " + all.length + " comments in the document?") ? all : [];
+}
+
+function showText(title, text) {
+    if (!text) { app.alert("Nothing to show.", 3); return; }
+    app.execDialog({
+        initialize: function (d) { d.load({ txt1: text }); },
+        description: { name: title, elements: [{ type: "view", elements: [
+            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
+            { type: "ok" }
+        ] }] }
+    });
+}
+
+// "3-7,10" -> [2,3,4,5,6,9]   (zero-based, sorted, de-duplicated, clamped to the document)
+function parsePages(s, numPages) {
+    var seen = {}, out = [];
+    if (!s) return out;
+    String(s).split(",").forEach(function (part) {
+        var r = part.split("-"), a = parseInt(r[0], 10), b = parseInt(r[r.length - 1], 10);
+        if (isNaN(a) || isNaN(b)) return;
+        if (a > b) { var t = a; a = b; b = t; }
+        for (var i = Math.max(a, 1); i <= Math.min(b, numPages); i++) seen[i - 1] = true;
+    });
+    for (var k in seen) out.push(+k);
+    return out.sort(function (x, y) { return x - y; });
+}
+
+// [2,3,4,9] -> "3-5, 10"
+function pagesLabel(idx) {
+    var parts = [], i = 0;
+    while (i < idx.length) {
+        var j = i;
+        while (j + 1 < idx.length && idx[j + 1] === idx[j] + 1) j++;
+        parts.push(i === j ? String(idx[i] + 1) : (idx[i] + 1) + "-" + (idx[j] + 1));
+        i = j + 1;
+    }
+    return parts.join(", ");
+}
+
+function baseName(doc) { return String(doc.documentFileName).replace(/\.pdf$/i, ""); }
+function safeName(s)   { return String(s).replace(/[\\\/:*?"<>|]/g, "_"); }
+
+// Full-page rectangle with the same geometry as your addMagenta / add_Cloud_thisPage.
+function addFullPageAnnot(doc, vpage, props) {
+    var vbox = doc.getPageBox("Crop", vpage);
+    var a = {
+        page: vpage,
+        type: "Square",
+        rect: (new Matrix2D).fromRotated(doc, vpage).transform([10, 10, vbox[2] - 10, vbox[1] - 10]),
+        author: AUTHOR
+    };
+    for (var k in props) a[k] = props[k];
+    return doc.addAnnot(a);
+}
+
+// One factory instead of five copy-pasted colour chunks.
+function tag(name, rgb) {
+    return { name: name, run: function () {
+        var sel = this.selectedAnnots;
+        if (!sel || !sel.length) return;
+        for (var i = 0; i < sel.length; i++) {
+            var p = sel[i];
+            p.author = AUTHOR;
+            p.subject = name;
+            p.strokeColor = ["RGB"].concat(rgb);
+            p.fillColor = ["RGB"].concat(rgb);
+            p.opacity = OPACITY;
+            p.width = 0;
+            p.borderEffectStyle = "S";
+        }
+    }};
+}
+
+// Next / previous comment by one author, in reading order (page, then top to bottom).
+function jumpByAuthor(doc, dir) {
+    var who = global.navAuthor;
+    if (!who) {
+        who = app.response("Author to navigate:", "Navigate", AUTHOR);
+        if (!who) return;
+        global.navAuthor = who;
+    }
+    var list = allAnnots(doc).filter(function (a) { return a.author == who; });
+    if (!list.length) { app.alert("No comments by " + who + ".", 3); return; }
+    list.sort(function (a, b) {
+        return (a.page - b.page) || (b.rect[3] - a.rect[3]) || (a.rect[0] - b.rect[0]);
+    });
+
+    var i = -1, k;
+    for (k = 0; k < list.length; k++) if (list[k].name === global.navName) { i = k; break; }
+    if (i < 0) {                                   // no cursor yet: start from the current page
+        var cur = doc.pageNum;
+        if (dir > 0) { i = -1;          while (i + 1 < list.length && list[i + 1].page < cur) i++; }
+        else         { i = list.length; while (i - 1 >= 0 && list[i - 1].page > cur) i--; }
+    }
+    var t = i + dir;
+    if (t >= list.length) t = 0;                   // wrap around
+    if (t < 0) t = list.length - 1;
+
+    var a = list[t];
+    global.navName = a.name;
+    doc.pageNum = a.page;
+    try { a.setFocus(); } catch (e) {}             // selects/scrolls to it where supported
+}
+//<<<<< PASTE END
+
+
+// =====================================================================
+//  [2] FIXED CHUNKS  - replace your existing chunks of the same name
+// =====================================================================
+
+//>>>>> PASTE START [2a] colour chunks  (replaces your magenta, yellow, cyan, green and blue chunks)
+tag("magenta", COLORS.magenta),
+tag("yellow",  COLORS.yellow),
+tag("cyan",    COLORS.cyan),
+tag("green",   COLORS.green),
+tag("blue",    COLORS.blue),
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2b] destroyMagenta  (replaces yours)
+{ name: "destroyMagenta", run: function () {
+    var sel = this.selectedAnnots;
+    if (!sel || !sel.length) return;
+    var magenta = ["RGB"].concat(COLORS.magenta);
+    // Collect first, then destroy: selectedAnnots is re-read on every access in your
+    // original loop, so destroying inside it could skip items.
+    var doomed = sel.filter(function (p) {
+        return p.author == AUTHOR &&
+               p.subject == "magenta" &&
+               color.equal(p.strokeColor, magenta) &&
+               color.equal(p.fillColor, magenta) &&
+               Math.abs(p.opacity - OPACITY) < 0.001 &&
+               p.width == 0 &&
+               p.borderEffectStyle == "S";
+    });
+    destroyList(doomed);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2c] add_Cloud_thisPage  (replaces yours: no more "exit;", vbox is local, NaN guard)
+{ name: "add_Cloud_thisPage", run: function () {
+    var vpage = this.pageNum;
+    var vbox = this.getPageBox("Crop", vpage);
+    var vbei = app.response({ cQuestion: "Border Effect Intensity:", cTitle: "Curve Size", cDefault: "0.75" });
+    if (vbei === null) return;
+    vbei = Number(vbei);
+    var vwidth = app.response({ cQuestion: "Border Width:", cTitle: "Thickness", cDefault: "0.75" });
+    if (vwidth === null) return;
+    vwidth = Number(vwidth);
+    if (isNaN(vbei) || isNaN(vwidth)) { app.alert("Please enter numbers only."); return; }
+    this.addAnnot({
+        page: vpage,
+        type: "Square",
+        rect: (new Matrix2D).fromRotated(this, vpage).transform([10, 10, vbox[2] - 10, vbox[1] - 10]),
+        strokeColor: color.red,
+        fillColor: color.transparent,
+        width: vwidth,
+        borderEffectStyle: "C",
+        borderEffectIntensity: vbei,
+        author: AUTHOR,
+        opacity: 1,
+        subject: "cloud"
+    });
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2d] destroyAllAnnots  (replaces yours, with confirmation)
+{ name: "destroyAllAnnots", run: function () {
+    var annots = commentsOf(this);
+    if (!annots.length) { app.alert("No comments in this document.", 3); return; }
+    if (!confirmYes("Delete ALL " + annots.length + " comments in this document?\n\nUndo is unreliable after a script run.")) return;
+    destroyList(annots);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2e] destroybySubject  (replaces yours, with count + confirmation)
+{ name: "destroybySubject", run: function () {
+    var s = app.response("Subject of annotations to destroy:");
+    if (!s) return;
+    var hit = allAnnots(this).filter(function (a) { return a.subject == s; });
+    if (!hit.length) { app.alert("No comments with subject \"" + s + "\".", 3); return; }
+    if (!confirmYes("Delete " + hit.length + " comment(s) with subject \"" + s + "\"?")) return;
+    destroyList(hit);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2f] clrAnnots  (replaces yours, with confirmation)
+{ name: "clrAnnots", run: function () {
+    var annots = allAnnots(this);
+    if (!annots.length) return;
+    if (!confirmYes("Erase the text of ALL " + annots.length + " comments?")) return;
+    annots.forEach(function (a) { a.contents = ""; });
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2g] authFromContents  (replaces yours, with confirmation)
+{ name: "authFromContents", run: function () {
+    var annots = allAnnots(this);
+    if (!annots.length) return;
+    if (!confirmYes("Replace the author of ALL " + annots.length + " comments with their own comment text?")) return;
+    annots.forEach(function (a) { a.author = a.contents; });
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [2h] delPages  (replaces yours: shared range parser, confirmation, can't delete every page)
+{ name: "delPages", run: function () {
+    var idx = parsePages(app.response("Pages to delete (e.g. 3,5-6):"), this.numPages);
+    if (!idx.length) return;
+    if (idx.length >= this.numPages) { app.alert("That would delete every page.", 1); return; }
+    if (!confirmYes("Delete " + idx.length + " page(s): " + pagesLabel(idx) + "?")) return;
+    for (var k = idx.length - 1; k >= 0; k--) {          // runs of consecutive pages, from the end
+        var end = idx[k];
+        while (k > 0 && idx[k - 1] === idx[k] - 1) k--;
+        this.deletePages(idx[k], end);
+    }
+}},
+//<<<<< PASTE END
+
+
+// =====================================================================
+//  [3] NEW CHUNKS  - paste inside the actions array
+// =====================================================================
+
+//>>>>> PASTE START [3a] copy / paste annotation style
+{ name: "copyStyle", run: function () {
+    var sel = this.selectedAnnots;
+    if (!sel || !sel.length) { app.alert("Select the comment to copy the style from.", 3); return; }
+    var p = sel[0].getProps();
+    var clip = {
+        strokeColor: p.strokeColor, fillColor: p.fillColor, opacity: p.opacity, width: p.width,
+        borderEffectStyle: p.borderEffectStyle, borderEffectIntensity: p.borderEffectIntensity,
+        subject: p.subject                       // so destroy/flatten-by-subject keep working
+    };
+    if (p.richContents && p.richContents.length) {
+        clip.textSize = p.richContents[0].textSize;
+        clip.textColor = p.richContents[0].textColor;
+    }
+    global.styleClip = clip;
+}},
+
+{ name: "pasteStyle", run: function () {
+    var c = global.styleClip, sel = this.selectedAnnots;
+    if (!c) { app.alert("Run copyStyle first.", 3); return; }
+    if (!sel || !sel.length) return;
+    var keys = ["strokeColor", "fillColor", "opacity", "width", "borderEffectStyle", "borderEffectIntensity", "subject"];
+    sel.forEach(function (a) {
+        keys.forEach(function (k) {              // one at a time: a property that doesn't apply to this type is skipped
+            if (c[k] === undefined || c[k] === null) return;
+            try { var o = {}; o[k] = c[k]; a.setProps(o); } catch (e) {}
+        });
+        if (c.textSize) {
+            try {
+                var p = a.getProps();
+                if (p.richContents) {
+                    a.setProps({ richContents: p.richContents.map(function (r) {
+                        r.textSize = c.textSize; r.textColor = c.textColor; return r;
+                    }) });
+                }
+            } catch (e) {}
+        }
+    });
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3b] review status
+{ name: "setStatus", run: function () {
+    var sel = this.selectedAnnots;
+    if (!sel || !sel.length) { app.alert("Select the comment(s) first.", 3); return; }
+    var st = app.popUpMenu("Accepted", "Rejected", "Completed", "Cancelled", "None");
+    if (!st) return;
+    sel.forEach(function (a) { a.transitionToState("Review", st); });
+}},
+
+{ name: "statusSummary", run: function () {
+    var c = {}, s = [], k;
+    allAnnots(this).forEach(function (a) {
+        if (a.stateModel) return;                // skip the status-reply annotations themselves
+        var st = "None";
+        try {
+            // TEST THIS ONE: confirm what your Acrobat returns with
+            //   console.println(this.getAnnots()[0].getStateInModel("Review").toSource())
+            var r = a.getStateInModel("Review");
+            if (r && r.length) { st = r[0]; while (st instanceof Array) st = st[0]; }
+        } catch (e) {}
+        c[st] = (c[st] || 0) + 1;
+    });
+    for (k in c) s.push(k + "_" + c[k]);
+    showText("Comments by review status", s.sort().join("\r"));
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3c] clean-up tools
+{ name: "unhideAll", run: function () {
+    var n = 0;
+    commentsOf(this).forEach(function (a) {
+        if (a.hidden || a.noView) { a.hidden = false; a.noView = false; n++; }
+    });
+    app.alert(n + " comment(s) unhidden.", 3);
+}},
+
+{ name: "destroyHidden", run: function () {
+    var hit = commentsOf(this).filter(function (a) { return a.hidden || a.noView; });
+    if (!hit.length) { app.alert("No hidden comments.", 3); return; }
+    if (!confirmYes("Delete " + hit.length + " hidden comment(s)?")) return;
+    destroyList(hit);
+}},
+
+{ name: "deleteEmptyTextBoxes", run: function () {
+    var hit = allAnnots(this).filter(function (a) {
+        if (a.type !== "FreeText") return false;
+        var rich = (a.getProps().richContents || []).map(function (r) { return r.text; }).join("");
+        return !/\S/.test(String(a.contents || "") + rich);
+    });
+    if (!hit.length) { app.alert("No empty text boxes.", 3); return; }
+    if (!confirmYes("Delete " + hit.length + " empty text box(es)?")) return;
+    destroyList(hit);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3d] bulk edit: author / subject, delete by author, flatten by subject, lock
+{ name: "setAuthor", run: function () {
+    var t = targetAnnots(this, "Change the author of");
+    if (!t.length) return;
+    var s = app.response("New author:", "Set author", AUTHOR);
+    if (!s) return;
+    t.forEach(function (a) { a.author = s; });
+}},
+
+{ name: "setSubject", run: function () {
+    var t = targetAnnots(this, "Change the subject of");
+    if (!t.length) return;
+    var s = app.response("New subject:", "Set subject", "");
+    if (!s) return;
+    t.forEach(function (a) { a.subject = s; });
+}},
+
+{ name: "destroybyAuthor", run: function () {
+    var s = app.response("Author of comments to destroy:", "Delete by author", "");
+    if (!s) return;
+    var hit = allAnnots(this).filter(function (a) { return a.author == s; });
+    if (!hit.length) { app.alert("No comments by \"" + s + "\".", 3); return; }
+    if (!confirmYes("Delete " + hit.length + " comment(s) by \"" + s + "\"?")) return;
+    destroyList(hit);
+}},
+
+{ name: "flattenbySubject", run: function () {
+    var subj = app.response("Flatten comments with which subject?", "Flatten by Subject", "magenta");
+    if (!subj) return;
+    var keep = [], all = allAnnots(this);
+    if (!all.some(function (a) { return a.subject == subj; })) {
+        app.alert("No comments with subject \"" + subj + "\".", 3);
+        return;
+    }
+    all.forEach(function (a) {                   // same trick as flattenbyAuthor
+        if (a.subject != subj && a.print) { keep.push([a, a.modDate]); a.print = false; }
+    });
+    this.flattenPages({ nNonPrint: 1 });
+    keep.forEach(function (k) { k[0].print = true; k[0].modDate = k[1]; });
+}},
+
+{ name: "lockByAuthor", run: function () {
+    var s = app.response("Lock comments by which author?", "Lock", AUTHOR);
+    if (!s) return;
+    var n = 0;
+    allAnnots(this).forEach(function (a) { if (a.author == s && !a.lock) { a.lock = true; n++; } });
+    app.alert(n + " comment(s) locked.", 3);
+}},
+
+{ name: "unlockByAuthor", run: function () {
+    var s = app.response("Unlock comments by which author?", "Unlock", AUTHOR);
+    if (!s) return;
+    var n = 0;
+    allAnnots(this).forEach(function (a) { if (a.author == s && a.lock) { a.lock = false; n++; } });
+    app.alert(n + " comment(s) unlocked.", 3);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3e] page-range tools
+{ name: "addColor_pages", run: function () {
+    var names = [], k;
+    for (k in COLORS) names.push(k);
+    var c = app.popUpMenu.apply(app, names);
+    if (!c) return;
+    var idx = parsePages(app.response("Pages for " + c + " (e.g. 3-7,10):", "Add " + c, String(this.pageNum + 1)), this.numPages);
+    if (!idx.length) return;
+    var rgb = ["RGB"].concat(COLORS[c]);
+    for (var i = 0; i < idx.length; i++) {
+        addFullPageAnnot(this, idx[i], {
+            strokeColor: rgb, fillColor: rgb, borderEffectStyle: "S",
+            opacity: OPACITY, width: 0, subject: c
+        });
+    }
+}},
+
+{ name: "add_Cloud_pages", run: function () {
+    var idx = parsePages(app.response("Pages for clouds (e.g. 3-7,10):", "Add cloud", String(this.pageNum + 1)), this.numPages);
+    if (!idx.length) return;
+    var vbei = app.response({ cQuestion: "Border Effect Intensity:", cTitle: "Curve Size", cDefault: "0.75" });
+    if (vbei === null) return;
+    var vwidth = app.response({ cQuestion: "Border Width:", cTitle: "Thickness", cDefault: "0.75" });
+    if (vwidth === null) return;
+    vbei = Number(vbei);
+    vwidth = Number(vwidth);
+    if (isNaN(vbei) || isNaN(vwidth)) { app.alert("Please enter numbers only."); return; }
+    for (var i = 0; i < idx.length; i++) {
+        addFullPageAnnot(this, idx[i], {
+            strokeColor: color.red, fillColor: color.transparent, width: vwidth,
+            borderEffectStyle: "C", borderEffectIntensity: vbei, opacity: 1, subject: "cloud"
+        });
+    }
+}},
+
+{ name: "extPages_save", run: function () {
+    var idx = parsePages(app.response("Pages to extract (e.g. 3-7,10):"), this.numPages);
+    if (!idx.length) return;
+    var f = app.response("Save as (no extension):", "Extract pages",
+                         baseName(this) + "_p" + pagesLabel(idx).replace(/[^0-9\-]+/g, "_"));
+    if (!f) return;
+    f = safeName(f);
+
+    var keepPage = {};
+    idx.forEach(function (i) { keepPage[i] = true; });
+    var n = this.extractPages(0, this.numPages - 1);
+    for (var i = n.numPages - 1; i >= 0; i--) {           // delete runs of unwanted pages, from the end
+        if (!keepPage[i]) {
+            var e = i;
+            while (i > 0 && !keepPage[i - 1]) i--;
+            n.deletePages(i, e);
+        }
+    }
+    n.saveAs(DIFF_DIR + f + ".pdf");
+    app.alert(f + ".pdf Saved!", 3);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3f] reports that leave Acrobat + counts
+{ name: "countBySubject", run: function () {
+    var c = {}, s = [], k;
+    allAnnots(this).forEach(function (a) { var key = a.subject || "(none)"; c[key] = (c[key] || 0) + 1; });
+    for (k in c) s.push(k + "_" + c[k]);
+    showText("Comments by subject", s.sort().join("\r"));
+}},
+
+{ name: "countByPage", run: function () {
+    var c = {}, s = [], k;
+    allAnnots(this).forEach(function (a) { c[a.page + 1] = (c[a.page + 1] || 0) + 1; });
+    for (k in c) s.push([+k, k + "_" + c[k]]);
+    showText("Comments by page", s.sort(function (x, y) { return x[0] - y[0]; })
+                                  .map(function (r) { return r[1]; }).join("\r"));
+}},
+
+{ name: "exportCommentsCSV", run: function () {
+    function q(v) {
+        return '"' + String(v === undefined || v === null ? "" : v).replace(/[\r\n]+/g, " ").replace(/"/g, '""') + '"';
+    }
+    var rows = ["Page,Author,Subject,Type,ModDate,Contents"];
+    allAnnots(this).forEach(function (a) {
+        rows.push([
+            a.page + 1, q(a.author), q(a.subject), q(a.type),
+            q(a.modDate ? util.printd("yyyy-mm-dd HH:MM:ss", a.modDate) : ""), q(a.contents)
+        ].join(","));
+    });
+    var name = baseName(this) + "_comments.csv", path = DIFF_DIR + name, wasDirty = this.dirty;
+    try {
+        // Acrobat JS can't write arbitrary files, so: attach temporarily, export, remove.
+        this.createDataObject({ cName: name, cValue: rows.join("\r\n"), cMIMEType: "text/csv" });
+        try { this.exportDataObject({ cName: name, cDIPath: path, nLaunch: 0 }); }
+        catch (e) { this.exportDataObject({ cName: name }); }    // fall back to a Save As dialog
+    } finally {
+        try { this.removeDataObject(name); } catch (e2) {}
+        this.dirty = wasDirty;
+    }
+    app.alert("Exported " + (rows.length - 1) + " comments to\n" + path, 3);
+}},
+
+{ name: "exportXFDF", run: function () {
+    var path = DIFF_DIR + baseName(this) + "_comments.xfdf";
+    this.exportAsXFDF({ bAnnotations: true, cPath: path });
+    app.alert("Saved " + path, 3);
+}},
+//<<<<< PASTE END
+
+//>>>>> PASTE START [3g] navigation by author
+{ name: "nextByAuthor", run: function () { jumpByAuthor(this, 1); }},
+{ name: "prevByAuthor", run: function () { jumpByAuthor(this, -1); }},
+{ name: "navAuthor_set", run: function () {
+    var s = app.response("Author to navigate:", "Navigate", global.navAuthor || AUTHOR);
+    if (s) { global.navAuthor = s; global.navName = null; }
+}},
+//<<<<< PASTE END
+
+
+// =====================================================================
+//  [4] MENU + RUNNER  - replaces everything from "var labels = [];" to the end
+//      (submenus, "Repeat last" entry, error reporting)
+// =====================================================================
+
+//>>>>> PASTE START [4] menu + runner
+var menu = [
+    "magenta", "yellow", "cyan", "green", "blue", "txtBox", "inv",
+    "-",
+    ["Add markup",      "addMagenta", "addColor_pages", "add_Cloud_thisPage", "add_Cloud_pages"],
+    ["Style",           "copyStyle", "pasteStyle", "rev_textSize_thisAnnot", "rev_textColor_thisAnnot", "rev_fillColor_thisAnnot"],
+    ["Review status",   "setStatus", "statusSummary"],
+    ["Edit properties", "setAuthor", "setSubject", "setModDate", "setModDate2", "authFromContents"],
+    ["Lock",            "lockByAuthor", "unlockByAuthor"],
+    ["Navigate",        "nextByAuthor", "prevByAuthor", "navAuthor_set"],
+    ["Flatten",         "flattenbyAuthor", "flattenbySubject", "flattenbyselAnnots"],
+    ["Delete",          "destroyMagenta", "destroybySubject", "destroybyAuthor", "destroyAllAnnots"],
+    ["Clean up",        "unhideAll", "destroyHidden", "deleteEmptyTextBoxes", "clrAnnots"],
+    ["Reports",         "selAnnot_props", "extComments", "sumComments", "countBySubject", "countByPage",
+                        "hidComments", "show_pageProps", "exportCommentsCSV", "exportXFDF"],
+    ["Pages",           "delPages", "extPages", "extPages_save", "movPages"],
+    "-",
+    "saveAs_thisFile"
+];
+
+// Any action you forget to list above still shows up, under "Other".
+var placed = {};
+menu.forEach(function (m) {
+    (m instanceof Array ? m.slice(1) : [m]).forEach(function (n) { placed[n] = true; });
+});
+var other = ["Other"];
+actions.forEach(function (a) { if (a.name !== "-" && !placed[a.name]) other.push(a.name); });
+if (other.length > 1) menu.push(other);
+
+var repeatLabel = global.lastChoice ? "Repeat: " + global.lastChoice : "Repeat last (nothing yet)";
+var choice = app.popUpMenu.apply(app, [repeatLabel, "-"].concat(menu));
+if (choice === repeatLabel) choice = global.lastChoice;
+
+if (choice) {
+    var found = null;
+    for (var j = 0; j < actions.length; j++) {
+        if (actions[j].name === choice) { found = actions[j]; break; }
+    }
+    if (found && found.run) {
+        try {
+            found.run.call(this);
+            global.lastChoice = choice;
+        } catch (err) {
+            app.alert(choice + " failed:\n" + err);
+        }
+    }
+}
+//<<<<< PASTE END
