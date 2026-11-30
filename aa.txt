@@ -345,6 +345,42 @@ var actions = [
 }},
 
 
+{ name: "copyStyle", run: function () {
+    var s = selectedAnnots[0];
+    if (!s) return app.alert("Select an annotation first.");
+    var t = (s.richContents && s.richContents[0]) || {};
+    global.copiedStyle = {
+        strokeColor: s.strokeColor,
+        fillColor: s.fillColor,
+        opacity: s.opacity,
+        width: s.width,
+        borderEffectStyle: s.borderEffectStyle,
+        textSize: t.textSize,
+        textColor: t.textColor
+    };
+}},
+
+{ name: "pasteStyle", run: function () {
+    var c = global.copiedStyle;
+    if (!c) return app.alert("Copy a style first.");
+    for (var i = 0; i < selectedAnnots.length; i++) {
+        var p = selectedAnnots[i];
+        try {
+            p.strokeColor = c.strokeColor;
+            p.fillColor = c.fillColor;
+            p.opacity = c.opacity;
+            p.width = c.width;
+            p.borderEffectStyle = c.borderEffectStyle;
+            if (c.textSize) p.richContents = p.richContents.map(function (r) {
+                r.textSize = c.textSize;
+                r.textColor = c.textColor;
+                return r;
+            });
+        } catch (e) {}
+    }
+}},
+
+
 { name: "inv", run: function () {
     for (var i = 0; i < selectedAnnots.length; i++) {
         var p = selectedAnnots[i];
