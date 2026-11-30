@@ -46,7 +46,67 @@ var actions = [
         subject:"cloud"
     });
 }},
-//===========================================================================
+
+
+{ name: "add_Cloud_allPages", run: function () {
+    var vbei=app.response({cQuestion:"Border Effect Intensity:",cTitle:"Curve Size",cDefault:"0.75"});
+    if(vbei===null)return;
+    vbei=Number(vbei);
+    var vwidth=app.response({cQuestion:"Border Width:",cTitle:"Thickness",cDefault:"0.75"});
+    if(vwidth===null)return;
+    vwidth=Number(vwidth);
+    for(var vpage=0;vpage<this.numPages;vpage++){
+        var vbox=this.getPageBox("Crop",vpage);
+        this.addAnnot({
+            page:vpage,
+            type:"Square",
+            rect:(new Matrix2D).fromRotated(this,vpage).transform([10,10,vbox[2]-10,vbox[1]-10]),
+            strokeColor:color.red,
+            fillColor:color.transparent,
+            width:vwidth,
+            borderEffectStyle:"C",
+            borderEffectIntensity:vbei,
+            author:"U355691",
+            opacity:1,
+            subject:"cloud"
+        });
+    }
+}},
+
+
+{ name: "lockSel", run: function () {
+    (this.selectedAnnots || []).forEach(function (a) { a.lock = true; });
+}},
+
+{ name: "unlockSel", run: function () {
+    (this.selectedAnnots || []).forEach(function (a) { a.lock = false; });
+}},
+
+
+
+{ name: "highlightWord", run: function () {
+    var q = app.response("Word to highlight (whole document):");
+    if (!q) return;
+    q = q.toLowerCase();
+    var hits = 0;
+    for (var p = 0; p < this.numPages; p++) {
+        for (var w = 0, n = this.getPageNumWords(p); w < n; w++) {
+            if (this.getPageNthWord(p, w, true).toLowerCase() != q) continue;
+            this.addAnnot({
+                page: p,
+                type: "Highlight",
+                quads: this.getPageNthWordQuads(p, w),
+                strokeColor: ["RGB", 1, 0, 1],
+                opacity: 0.30499267578125,
+                author: "U355691",
+                subject: "highlightWord"
+            });
+            hits++;
+        }
+    }
+    app.alert(hits + " highlight(s) added.", 3);
+}},
+
 
 { name: "selAnnot_props", run: function () {
     var t = (selectedAnnots || []).map(function (a) {
@@ -240,9 +300,31 @@ var actions = [
 }},
 
 
+
+
 { name: "destroybySubject", run: function () {
   var s = app.response("Subject of annotations to destroy:");
   if (s) (this.getAnnots() || []).forEach(function (a) { if (a.subject == s) a.destroy(); });
+}},
+
+
+{ name: "destroybySubject2", run: function () {
+  var s = app.response("Subject of annotations to destroy:"), n = 0;
+  this.syncAnnotScan();
+  s && (this.getAnnots() || []).forEach(function (a) {
+    if (a.subject == s) { a.destroy(); n++; }
+  });
+  s && app.alert(n + " destroyed.", 3);
+}},
+
+
+{ name: "destroybyAuthor", run: function () {
+  var s = app.response("Author of annotations to destroy:"), n = 0;
+  this.syncAnnotScan();
+  s && (this.getAnnots() || []).forEach(function (a) {
+    if (a.author == s) { a.destroy(); n++; }
+  });
+  s && app.alert(n + " destroyed.", 3);
 }},
 
 { name: "destroyAllAnnots", run: function () {
@@ -408,6 +490,19 @@ var actions = [
   this.syncAnnotScan();
   (this.getAnnots() || []).forEach(function (a) {
     if (a.author != author && a.print) { keep.push([a, a.modDate]); a.print = false; }
+  });
+  this.flattenPages({ nNonPrint: 1 });
+  keep.forEach(function (k) { k[0].print = true; k[0].modDate = k[1]; });
+}},
+
+
+{ name: "flattenbySubject", run: function () {
+  var subject = app.response("Flatten comments by which subject?", "Flatten by Subject", "flatten");
+  if (!subject) return;   // cancelled or empty
+  var keep = [];
+  this.syncAnnotScan();
+  (this.getAnnots() || []).forEach(function (a) {
+    if (a.subject != subject && a.print) { keep.push([a, a.modDate]); a.print = false; }
   });
   this.flattenPages({ nNonPrint: 1 });
   keep.forEach(function (k) { k[0].print = true; k[0].modDate = k[1]; });
