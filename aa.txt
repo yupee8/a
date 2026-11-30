@@ -243,7 +243,7 @@ var actions = [
 { name: "destroybySubject", run: function () {
   var s = app.response("Subject of annotations to destroy:");
   if (s) (this.getAnnots() || []).forEach(function (a) { if (a.subject == s) a.destroy(); });
-}}
+}},
 
 { name: "destroyAllAnnots", run: function () {
     var annots = this.getAnnots() || [];
@@ -363,15 +363,17 @@ var actions = [
 { name: "pasteStyle", run: function () {
     var c = global.copiedStyle;
     if (!c) return app.alert("Copy a style first.");
-    for (var i = 0; i < selectedAnnots.length; i++) {
-        var p = selectedAnnots[i];
-        try {
-            p.strokeColor = c.strokeColor;
-            p.fillColor = c.fillColor;
-            p.opacity = c.opacity;
-            p.width = c.width;
-            p.borderEffectStyle = c.borderEffectStyle;
-            if (c.textSize) p.richContents = p.richContents.map(function (r) {
+    var list = Array.prototype.slice.call(selectedAnnots);
+    function set(p, k, v) { try { p[k] = v; } catch (e) {} }
+    for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        set(p, "strokeColor", c.strokeColor);
+        set(p, "fillColor", c.fillColor);
+        set(p, "opacity", c.opacity);
+        set(p, "width", c.width);
+        set(p, "borderEffectStyle", c.borderEffectStyle);
+        if (c.textSize) try {
+            p.richContents = p.richContents.map(function (r) {
                 r.textSize = c.textSize;
                 r.textColor = c.textColor;
                 return r;
