@@ -1,6 +1,5 @@
 var actions = [
-
-//===========================================================================
+{ name: "-" },
 { name: "add_Highlight_thisPage", run: function () {
     // rev 2026-10-10-h
     var vpage=this.pageNum;
@@ -18,11 +17,7 @@ var actions = [
         subject:"highlight"
     });
 }},
-//===========================================================================
 
-
-
-//===========================================================================
 { name: "add_Cloud_thisPage", run: function () {
     var vpage=this.pageNum;
     vbox=this.getPageBox("Crop",vpage);
@@ -73,184 +68,7 @@ var actions = [
     }
 }},
 
-
-{ name: "lockSel", run: function () {
-    (this.selectedAnnots || []).forEach(function (a) { a.lock = true; });
-}},
-
-{ name: "unlockSel", run: function () {
-    (this.selectedAnnots || []).forEach(function (a) { a.lock = false; });
-}},
-
-
-
-{ name: "highlightWord", run: function () {
-    var q = app.response("Word to highlight (whole document):");
-    if (!q) return;
-    q = q.toLowerCase();
-    var hits = 0;
-    for (var p = 0; p < this.numPages; p++) {
-        for (var w = 0, n = this.getPageNumWords(p); w < n; w++) {
-            if (this.getPageNthWord(p, w, true).toLowerCase() != q) continue;
-            this.addAnnot({
-                page: p,
-                type: "Highlight",
-                quads: this.getPageNthWordQuads(p, w),
-                strokeColor: ["RGB", 1, 0, 1],
-                opacity: 0.30499267578125,
-                author: "U355691",
-                subject: "highlightWord"
-            });
-            hits++;
-        }
-    }
-    app.alert(hits + " highlight(s) added.", 3);
-}},
-
-
-{ name: "selAnnot_props", run: function () {
-    var t = (selectedAnnots || []).map(function (a) {
-        var p = a.getProps(), s = [];
-        for (var k in p) s.push(k + ": " + p[k]);
-        return s.sort().join("\r");
-    }).join("\r\r");
-    t && app.execDialog({
-        initialize: function (d) { d.load({ txt1: t }); },
-        description: { name: "Props", elements: [{ type: "view", elements: [
-            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
-            { type: "ok" }
-        ] }] }
-    });
-}},
-
-{ name: "extComments", run: function () {
-    this.syncAnnotScan();
-    var t = (this.getAnnots() || []).map(function (a) {
-        return a.author + "_" + String(a.contents).replace(/[\r\n]+/g, " ") + "_" + (a.page + 1);
-    }).join("\r");
-    t && app.execDialog({
-        initialize: function (d) { d.load({ txt1: t }); },
-        description: { name: "Comments", elements: [{ type: "view", elements: [
-            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
-            { type: "ok" }
-        ] }] }
-    });
-}},
-
-{ name: "sumComments", run: function () {
-    this.syncAnnotScan();
-    var c = {}, s = [], k;
-    (this.getAnnots() || []).forEach(function (a) { c[a.author] = (c[a.author] || 0) + 1; });
-    for (k in c) s.push(k + "_" + c[k]);
-    var t = s.sort().join("\r");
-    t && app.execDialog({
-        initialize: function (d) { d.load({ txt1: t }); },
-        description: { name: "Summary", elements: [{ type: "view", elements: [
-            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
-            { type: "ok" }
-        ] }] }
-    });
-}},
-
-
-{ name: "hidComments", run: function () {
-    this.syncAnnotScan();
-    var t = (this.getAnnots() || []).filter(function (a) {
-        return a.hidden || a.noView;
-    }).map(function (a) {
-        return a.author + "_" + (a.page + 1) + "_" + String(a.contents).replace(/[\r\n]+/g, " ");
-    }).join("\r");
-    t && app.execDialog({
-        initialize: function (d) { d.load({ txt1: t }); },
-        description: { name: "Hidden comments", elements: [{ type: "view", elements: [
-            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
-            { type: "ok" }
-        ] }] }
-    });
-}},
-
-{ name: "show_pageProps", run: function () {
-    var n = this.pageNum;
-    var box = this.getPageBox("Crop", n);
-    var w = Math.abs(box[2] - box[0]) / 72;
-    var h = Math.abs(box[3] - box[1]) / 72;
-
-    var text = [
-        "filename: " + this.documentFileName,
-        "location: " + this.path,
-        "filesize: " + (this.filesize / 1024).toFixed(1) + " KB",
-        "page size: " + w.toFixed(2) + " x " + h.toFixed(2) + " in",
-        ""
-    ];
-
-    ["Art", "Bleed", "Crop", "Media", "Trim"].forEach(function (b) {
-        text.push(b + "Box: " + this.getPageBox(b, n));
-    }, this);
-
-    text.push(
-        "page: " + (n + 1) + "/" + this.numPages,
-        "label: " + this.getPageLabel(n),
-        "rotation: " + this.getPageRotation(n),
-        "words: " + this.getPageNumWords(n),
-        "annots: " + (this.getAnnots({ nPage: n }) || []).length
-    );
-
-    app.execDialog({
-        initialize: function (d) { d.load({ txt1: text.join("\r") }); },
-        description: {
-            name: "Page props",
-            elements: [{ type: "view", elements: [
-                { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, width: 400, height: 260 },
-                { type: "ok" }
-            ] }]
-        }
-    });
-}},
-
-//===========================================================================
-{ name: "rev_textSize_thisAnnot", run: function () {
-    var s = Number(app.response("Input size:", "", String(selectedAnnots[0].getProps().richContents[0].textSize)));
-    if (s > 0) {
-        selectedAnnots.forEach(function (a) {
-            var p = a.getProps();
-            p.richContents.forEach(function (r) { r.textSize = s; });
-            a.setProps(p);
-        });
-    }
-}},
-//===========================================================================
-
-
-//===========================================================================
-{ name: "rev_textColor_thisAnnot", run: function () {
-    var c = app.response("Color (name or r,g,b):", "", "red");
-    if (c) {
-        var col = color[c.trim().toLowerCase()] || ["RGB"].concat(c.split(",").map(Number));
-        selectedAnnots.forEach(function (a) {
-            var p = a.getProps();
-            p.richContents.forEach(function (r) { r.textColor = col; });
-            a.setProps(p);
-        });
-    }
-}},
-//===========================================================================
-
-
-//===========================================================================
-{ name: "rev_fillColor_thisAnnot", run: function () {
-    var c = app.response("Fill color (name or r,g,b):", "", "red");
-    var r = c && app.response("Opacity (0-1):", "", "0.30499267578125"), o = Number(r);
-    if (c && r !== null && o >= 0 && o <= 1) {
-        var col = color[c.trim().toLowerCase()] || ["RGB"].concat(c.split(",").map(Number));
-        selectedAnnots.forEach(function (a) {
-            a.setProps({ fillColor: col, opacity: o });
-        });
-    }
-}},
-//===========================================================================
-
-
-//===========================================================================
+{ name: "-" },
 { name: "saveAs_thisFile", run: function () {
     var n = app.popUpMenu("_n1", "_o1", "_n2", "_o2", "Custom...");
     var f = n === "Custom..." ? app.response("Filename:", "Save As", "_n1") : n;
@@ -261,8 +79,6 @@ var actions = [
         app.alert(f + ".pdf Saved!", 3);
     }
 }},
-//===========================================================================
-
 
 { name: "-" },
 
@@ -273,73 +89,6 @@ var actions = [
         p.subject = "magenta";
         p.strokeColor = ["RGB", 1, 0, 1];
         p.fillColor = ["RGB", 1, 0, 1];
-        p.opacity = 0.30499267578125;
-        p.width = 0;
-        p.borderEffectStyle = "S";
-        //p.richContents = p.richContents.map(function (r) {
-            //r.textSize = 12;
-            //r.textColor = color.red;
-            //return r;
-        //});
-    }
-}},
-
-
-{ name: "destroyMagenta", run: function () {
-    for (var i = 0; i < selectedAnnots.length; i++) {
-        var p = selectedAnnots[i];
-        if (p.author == "U355691" &&
-            p.subject == "magenta" &&
-            color.equal(p.strokeColor, ["RGB", 1, 0, 1]) &&
-            color.equal(p.fillColor, ["RGB", 1, 0, 1]) &&
-            p.opacity == 0.30499267578125 &&
-            p.width == 0 &&
-            p.borderEffectStyle == "S")
-            p.destroy();
-    }
-}},
-
-
-
-
-{ name: "destroybySubject", run: function () {
-  var s = app.response("Subject of annotations to destroy:");
-  if (s) (this.getAnnots() || []).forEach(function (a) { if (a.subject == s) a.destroy(); });
-}},
-
-
-{ name: "destroybySubject2", run: function () {
-  var s = app.response("Subject of annotations to destroy:"), n = 0;
-  this.syncAnnotScan();
-  s && (this.getAnnots() || []).forEach(function (a) {
-    if (a.subject == s) { a.destroy(); n++; }
-  });
-  s && app.alert(n + " destroyed.", 3);
-}},
-
-
-{ name: "destroybyAuthor", run: function () {
-  var s = app.response("Author of annotations to destroy:"), n = 0;
-  this.syncAnnotScan();
-  s && (this.getAnnots() || []).forEach(function (a) {
-    if (a.author == s) { a.destroy(); n++; }
-  });
-  s && app.alert(n + " destroyed.", 3);
-}},
-
-{ name: "destroyAllAnnots", run: function () {
-    var annots = this.getAnnots() || [];
-    for (var i = 0; i < annots.length; i++)
-        annots[i].destroy();
-}},
-
-{ name: "yellow", run: function () {
-    for (var i = 0; i < selectedAnnots.length; i++) {
-        var p = selectedAnnots[i];
-        p.author = "U355691";
-        p.subject = "yellow";
-        p.strokeColor = ["RGB", 1, 1, 0];
-        p.fillColor = ["RGB", 1, 1, 0];
         p.opacity = 0.30499267578125;
         p.width = 0;
         p.borderEffectStyle = "S";
@@ -406,7 +155,23 @@ var actions = [
     }
 }},
 
-
+{ name: "yellow", run: function () {
+    for (var i = 0; i < selectedAnnots.length; i++) {
+        var p = selectedAnnots[i];
+        p.author = "U355691";
+        p.subject = "yellow";
+        p.strokeColor = ["RGB", 1, 1, 0];
+        p.fillColor = ["RGB", 1, 1, 0];
+        p.opacity = 0.30499267578125;
+        p.width = 0;
+        p.borderEffectStyle = "S";
+        //p.richContents = p.richContents.map(function (r) {
+            //r.textSize = 12;
+            //r.textColor = color.red;
+            //return r;
+        //});
+    }
+}},
 
 { name: "txtBox", run: function () {
     for (var i = 0; i < selectedAnnots.length; i++) {
@@ -426,8 +191,71 @@ var actions = [
     }
 }},
 
+{ name: "inv", run: function () {
+    for (var i = 0; i < selectedAnnots.length; i++) {
+        var p = selectedAnnots[i];
+        p.author = "U355691";
+        p.subject = "inv";
+        p.strokeColor = ["RGB", 0, 0, 1];
+        p.fillColor = ["RGB", 1,0.666656494140625,0.75];
+        p.opacity = 1;
+        p.width = 0;
+        p.borderEffectStyle = "S";
+        p.richContents = p.richContents.map(function (r) {
+            r.textSize = 2;
+            r.textColor = color.blue;
+            return r;
+        });
+    }
+}},
 
-{ name: "copyStyle", run: function () {
+{ name: "-" },
+
+{ name: "rev_textSize_thisAnnot", run: function () {
+    var s = Number(app.response("Input size:", "", String(selectedAnnots[0].getProps().richContents[0].textSize)));
+    if (s > 0) {
+        selectedAnnots.forEach(function (a) {
+            var p = a.getProps();
+            p.richContents.forEach(function (r) { r.textSize = s; });
+            a.setProps(p);
+        });
+    }
+}},
+
+
+
+
+{ name: "rev_textColor_thisAnnot", run: function () {
+    var c = app.response("Color (name or r,g,b):", "", "red");
+    if (c) {
+        var col = color[c.trim().toLowerCase()] || ["RGB"].concat(c.split(",").map(Number));
+        selectedAnnots.forEach(function (a) {
+            var p = a.getProps();
+            p.richContents.forEach(function (r) { r.textColor = col; });
+            a.setProps(p);
+        });
+    }
+}},
+
+
+
+
+{ name: "rev_fillColor_thisAnnot", run: function () {
+    var c = app.response("Fill color (name or r,g,b):", "", "red");
+    var r = c && app.response("Opacity (0-1):", "", "0.30499267578125"), o = Number(r);
+    if (c && r !== null && o >= 0 && o <= 1) {
+        var col = color[c.trim().toLowerCase()] || ["RGB"].concat(c.split(",").map(Number));
+        selectedAnnots.forEach(function (a) {
+            a.setProps({ fillColor: col, opacity: o });
+        });
+    }
+}},
+
+{ name: "-" },
+
+{ name: "-" },
+
+{ name: "copyStyle", group: "style", run: function () {
     var s = selectedAnnots[0];
     if (!s) return app.alert("Select an annotation first.");
     var t = (s.richContents && s.richContents[0]) || {};
@@ -442,7 +270,7 @@ var actions = [
     };
 }},
 
-{ name: "pasteStyle", run: function () {
+{ name: "pasteStyle", group: "style", run: function () {
     var c = global.copiedStyle;
     if (!c) return app.alert("Copy a style first.");
     var list = Array.prototype.slice.call(selectedAnnots);
@@ -464,26 +292,212 @@ var actions = [
     }
 }},
 
+{ name: "-" },
 
-{ name: "inv", run: function () {
+{ name: "selAnnot_props", group: "props", run: function () {
+    var t = (selectedAnnots || []).map(function (a) {
+        var p = a.getProps(), s = [];
+        for (var k in p) s.push(k + ": " + p[k]);
+        return s.sort().join("\r");
+    }).join("\r\r");
+    t && app.execDialog({
+        initialize: function (d) { d.load({ txt1: t }); },
+        description: { name: "Props", elements: [{ type: "view", elements: [
+            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
+            { type: "ok" }
+        ] }] }
+    });
+}},
+
+
+{ name: "show_pageProps", group: "props", run: function () {
+    var n = this.pageNum;
+    var box = this.getPageBox("Crop", n);
+    var w = Math.abs(box[2] - box[0]) / 72;
+    var h = Math.abs(box[3] - box[1]) / 72;
+
+    var text = [
+        "filename: " + this.documentFileName,
+        "location: " + this.path,
+        "filesize: " + (this.filesize / 1024).toFixed(1) + " KB",
+        "page size: " + w.toFixed(2) + " x " + h.toFixed(2) + " in",
+        ""
+    ];
+
+    ["Art", "Bleed", "Crop", "Media", "Trim"].forEach(function (b) {
+        text.push(b + "Box: " + this.getPageBox(b, n));
+    }, this);
+
+    text.push(
+        "page: " + (n + 1) + "/" + this.numPages,
+        "label: " + this.getPageLabel(n),
+        "rotation: " + this.getPageRotation(n),
+        "words: " + this.getPageNumWords(n),
+        "annots: " + (this.getAnnots({ nPage: n }) || []).length
+    );
+
+    app.execDialog({
+        initialize: function (d) { d.load({ txt1: text.join("\r") }); },
+        description: {
+            name: "Page props",
+            elements: [{ type: "view", elements: [
+                { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, width: 400, height: 260 },
+                { type: "ok" }
+            ] }]
+        }
+    });
+}},
+
+
+
+{ name: "-" },
+
+{ name: "lockSel", group: "Lock", run: function () {
+    (this.selectedAnnots || []).forEach(function (a) { a.lock = true; });
+}},
+
+{ name: "unlockSel", group: "Lock", run: function () {
+    (this.selectedAnnots || []).forEach(function (a) { a.lock = false; });
+}},
+
+
+
+{ name: "highlightWord", run: function () {
+    var q = app.response("Word to highlight (whole document):");
+    if (!q) return;
+    q = q.toLowerCase();
+    var hits = 0;
+    for (var p = 0; p < this.numPages; p++) {
+        for (var w = 0, n = this.getPageNumWords(p); w < n; w++) {
+            if (this.getPageNthWord(p, w, true).toLowerCase() != q) continue;
+            this.addAnnot({
+                page: p,
+                type: "Highlight",
+                quads: this.getPageNthWordQuads(p, w),
+                strokeColor: ["RGB", 1, 0, 1],
+                opacity: 0.30499267578125,
+                author: "U355691",
+                subject: "highlightWord"
+            });
+            hits++;
+        }
+    }
+    app.alert(hits + " highlight(s) added.", 3);
+}},
+
+
+
+
+{ name: "extComments", run: function () {
+    this.syncAnnotScan();
+    var t = (this.getAnnots() || []).map(function (a) {
+        return a.author + "_" + String(a.contents).replace(/[\r\n]+/g, " ") + "_" + (a.page + 1);
+    }).join("\r");
+    t && app.execDialog({
+        initialize: function (d) { d.load({ txt1: t }); },
+        description: { name: "Comments", elements: [{ type: "view", elements: [
+            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
+            { type: "ok" }
+        ] }] }
+    });
+}},
+
+{ name: "sumComments", run: function () {
+    this.syncAnnotScan();
+    var c = {}, s = [], k;
+    (this.getAnnots() || []).forEach(function (a) { c[a.author] = (c[a.author] || 0) + 1; });
+    for (k in c) s.push(k + "_" + c[k]);
+    var t = s.sort().join("\r");
+    t && app.execDialog({
+        initialize: function (d) { d.load({ txt1: t }); },
+        description: { name: "Summary", elements: [{ type: "view", elements: [
+            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
+            { type: "ok" }
+        ] }] }
+    });
+}},
+
+
+{ name: "hidComments", run: function () {
+    this.syncAnnotScan();
+    var t = (this.getAnnots() || []).filter(function (a) {
+        return a.hidden || a.noView;
+    }).map(function (a) {
+        return a.author + "_" + (a.page + 1) + "_" + String(a.contents).replace(/[\r\n]+/g, " ");
+    }).join("\r");
+    t && app.execDialog({
+        initialize: function (d) { d.load({ txt1: t }); },
+        description: { name: "Hidden comments", elements: [{ type: "view", elements: [
+            { type: "edit_text", item_id: "txt1", multiline: true, readonly: true, font: "palette", width: 600, height: 400 },
+            { type: "ok" }
+        ] }] }
+    });
+}},
+
+
+
+
+
+
+
+
+
+
+
+
+{ name: "destroyMagenta", group: "destroy", run: function () {
     for (var i = 0; i < selectedAnnots.length; i++) {
         var p = selectedAnnots[i];
-        p.author = "U355691";
-        p.subject = "inv";
-        p.strokeColor = ["RGB", 0, 0, 1];
-        p.fillColor = ["RGB", 1,0.666656494140625,0.75];
-        p.opacity = 1;
-        p.width = 0;
-        p.borderEffectStyle = "S";
-        p.richContents = p.richContents.map(function (r) {
-            r.textSize = 2;
-            r.textColor = color.blue;
-            return r;
-        });
+        if (p.author == "U355691" &&
+            p.subject == "magenta" &&
+            color.equal(p.strokeColor, ["RGB", 1, 0, 1]) &&
+            color.equal(p.fillColor, ["RGB", 1, 0, 1]) &&
+            p.opacity == 0.30499267578125 &&
+            p.width == 0 &&
+            p.borderEffectStyle == "S")
+            p.destroy();
     }
 }},
 
-{ name: "flattenbyAuthor", run: function () {
+
+
+
+{ name: "destroybySubject", group: "destroy", run: function () {
+  var s = app.response("Subject of annotations to destroy:");
+  if (s) (this.getAnnots() || []).forEach(function (a) { if (a.subject == s) a.destroy(); });
+}},
+
+
+{ name: "destroybySubject2", group: "destroy", run: function () {
+  var s = app.response("Subject of annotations to destroy:"), n = 0;
+  this.syncAnnotScan();
+  s && (this.getAnnots() || []).forEach(function (a) {
+    if (a.subject == s) { a.destroy(); n++; }
+  });
+  s && app.alert(n + " destroyed.", 3);
+}},
+
+
+{ name: "destroybyAuthor", group: "destroy", run: function () {
+  var s = app.response("Author of annotations to destroy:"), n = 0;
+  this.syncAnnotScan();
+  s && (this.getAnnots() || []).forEach(function (a) {
+    if (a.author == s) { a.destroy(); n++; }
+  });
+  s && app.alert(n + " destroyed.", 3);
+}},
+
+{ name: "destroyAllAnnots", group: "destroy", run: function () {
+    var annots = this.getAnnots() || [];
+    for (var i = 0; i < annots.length; i++)
+        annots[i].destroy();
+}},
+
+
+
+
+
+{ name: "flattenbyAuthor", group: "flatten", run: function () {
   var author = app.response("Flatten comments by which author?", "Flatten by Author", "flatten");
   if (!author) return;   // cancelled or empty
   var keep = [];
@@ -496,7 +510,7 @@ var actions = [
 }},
 
 
-{ name: "flattenbySubject", run: function () {
+{ name: "flattenbySubject", group: "flatten", run: function () {
   var subject = app.response("Flatten comments by which subject?", "Flatten by Subject", "flatten");
   if (!subject) return;   // cancelled or empty
   var keep = [];
@@ -508,7 +522,7 @@ var actions = [
   keep.forEach(function (k) { k[0].print = true; k[0].modDate = k[1]; });
 }},
 
-{ name: "flattenbyselAnnots", run: function () {
+{ name: "flattenbyselAnnots", group: "flatten", run: function () {
   var sel = this.selectedAnnots, author = "flatten", keep = [];
   if (!sel || !sel.length) return;   // nothing selected
   sel.forEach(function (a) { a.author = author; });
@@ -521,7 +535,7 @@ var actions = [
 }},
 
 
-{ name: "setModDate", run: function () {
+{ name: "setModDate", group: "date", run: function () {
   var sel = this.selectedAnnots, fmt = "yyyy-mm-dd HH:MM:ss";
   if (!sel || !sel.length) return;   // nothing selected
   var s = app.response("New modDate (" + fmt + ") for " + sel.length + " selected comment(s):",
@@ -532,7 +546,7 @@ var actions = [
   sel.forEach(function (a) { a.modDate = d; });
 }},
 
-{ name: "setModDate2", run: function () {
+{ name: "setModDate2", group: "date", run: function () {
   var sel = this.selectedAnnots;
   if (!sel || !sel.length) return;   // nothing selected
   var s = app.response("New modDate for " + sel.length + " selected comment(s):",
@@ -544,8 +558,8 @@ var actions = [
 }},
 
 
-//===========================================================================
-{ name: "delPages", run: function () {
+
+{ name: "delPages", group: "pages", run: function () {
     var d = {}, s = app.response("Pages to delete:");
     s && s.split(",").forEach(function (p) {
         var r = p.split("-");
@@ -554,9 +568,9 @@ var actions = [
     for (var i = this.numPages; i > 0; i--)
         if (d[i]) { var e = i; while (d[i - 1]) i--; this.deletePages(i - 1, e - 1); }
 }},
-//===========================================================================
 
-{ name: "extPages", run: function () {
+
+{ name: "extPages", group: "pages", run: function () {
     var d = {}, s = app.response("Pages to extract:");
     if (!s) return;
     s.split(",").forEach(function (p) {
@@ -569,7 +583,7 @@ var actions = [
 }},
 
 
-{ name: "movPages", run: function () {
+{ name: "movPages", group: "pages", run: function () {
     var s = app.response("Pages to move (5-6,B3 = before 3, 5-6,A3 = after 3):");
     if (!s) return;
     var t = s.split(","), x = t.pop(), T = +x.slice(1), d = {}, c = [], i, j, k;
@@ -603,16 +617,14 @@ var actions = [
 
 
 ];
-var labels = [];
-for (var i = 0; i < actions.length; i++) {
-    labels.push(actions[i].name);
-}
-var choice = app.popUpMenu.apply(app, labels);
-if (choice !== null) {
-    for (var j = 0; j < actions.length; j++) {
-        if (actions[j].name === choice) {
-            actions[j].run.call(this);
-            break;
-        }
+var menu = [], groups = {};
+actions.forEach(function (a) {
+    if (a.name === "-") { menu.push("-"); return; }
+    if (!a.group) { menu.push(a.name); return; }
+    if (!groups[a.group]) {
+        groups[a.group] = [a.group];   // first element = submenu title
+        menu.push(groups[a.group]);
     }
-}
+    groups[a.group].push(a.name);
+});
+var choice = app.popUpMenu.apply(app, menu);
