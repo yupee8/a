@@ -1,0 +1,22 @@
+var actions = [
+
+];
+var menu = [], groups = {};
+actions.forEach(function (a) {
+    if (a.name === "-") { menu.push("-"); return; }
+    if (!a.group) { menu.push(a.name); return; }
+    if (!groups[a.group]) {
+        groups[a.group] = [a.group];   // first element = submenu title
+        menu.push(groups[a.group]);
+    }
+    groups[a.group].push(a.name);
+});
+var choice = app.popUpMenu.apply(app, menu);
+if (choice !== null) {
+    for (var j = 0; j < actions.length; j++) {
+        if (actions[j].name === choice) {
+            actions[j].run.call(this);
+            break;
+        }
+    }
+}
