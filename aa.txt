@@ -1,4 +1,83 @@
 var actions = [
+
+
+{ name: "cropPages", group: "crop", run: function () {
+    // ---- file: switch by moving the comment (either path style works) ----
+    //var FILE = "/c/Users/U355691/Downloads/jo/diff/_o1.pdf";
+    var FILE = "C:\\jo\\diff\\_o1.pdf";
+    var PATH = FILE.replace(/\\/g, "/").replace(/^(\w):/, "/$1");     // C:\a\b -> /C/a/b
+    var PTS = { mm: 72 / 25.4, cm: 72 / 2.54, "in": 72, pt: 1 };      // unit -> points
+    // ---- ask ----
+    var input = app.response({
+        cTitle: "Crop Pages",
+        cDefault: "1,t,2mm;",
+        cQuestion: "page,side,value;...   side: t b l r   (+ crops in, - expands)\n" +
+                   "units: mm cm in pt (default mm)   page: 3 | 2-5 | all\n" +
+                   "Ex: 1,t,50mm;2,b,-30mm;3-5,l,10"
+    });
+    if (!input || !/\S/.test(input)) return;
+    // ---- open (hidden) ----
+    var doc;
+    try { doc = app.openDoc({ cPath: PATH, bHidden: true }); } catch (e) {}
+    if (!doc) return app.alert("Can't open:\n" + FILE, 1);
+    try {
+        var numPages = doc.numPages, margins = {}, jobs = [], errors = [], grown = 0;
+        // ---- parse "page,side,value;..." into margins[pageIndex] = {t,b,l,r} in points ----
+        // groups: 2-3 page range, 4 side, 5 number, 6 unit
+        var ENTRY = /^\s*(all|\*|(\d+)(?:-(\d+))?)\s*,\s*([tblr])[a-z]*\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|in|pt)?\s*$/i;
+        input.split(/[;\r\n]+/).forEach(function (entry) {
+            if (!/\S/.test(entry)) return;
+            var m = ENTRY.exec(entry);
+            var first = m && (m[2] ? +m[2] : 1);
+            var last  = m && (m[3] ? +m[3] : m[2] ? first : numPages);
+            if (!m || first < 1 || last > numPages || first > last) { errors.push('"' + entry + '"'); return; }
+            var side = m[4].toLowerCase();
+            var pts  = parseFloat(m[5]) * PTS[(m[6] || "mm").toLowerCase()];
+            for (var p = first - 1; p < last; p++) {
+                margins[p] = margins[p] || { t: 0, b: 0, l: 0, r: 0 };
+                margins[p][side] += pts;                                // same page+side adds up
+            }
+        });
+        // ---- wanted crop box per page: [left, top, right, bottom] ----
+        for (var key in margins) {
+            var n = +key, mg = margins[key];
+            var crop = doc.getPageBox("Crop", n);
+            var want = [crop[0] + mg.l, crop[1] - mg.t, crop[2] - mg.r, crop[3] + mg.b];   // + = crop in
+            if (want[2] - want[0] < 1 || want[1] - want[3] < 1) errors.push("page " + (n + 1) + " (nothing left)");
+            else jobs.push({ n: n, crop: crop, media: doc.getPageBox("Media", n), want: want });
+        }
+        if (errors.length) return app.alert("Nothing cropped or saved. Bad entries:\n" + errors.join("\n"), 1);
+        // ---- apply ----
+        jobs.forEach(function (job) {
+            var n = job.n, crop = job.crop, media = job.media, want = job.want;
+            var setBox = function (name, rect) { doc.setPageBoxes({ cBox: name, nStart: n, nEnd: n, rBox: rect }); };
+            var bigger = [Math.min(media[0], want[0]), Math.max(media[1], want[1]),
+                          Math.max(media[2], want[2]), Math.min(media[3], want[3])];
+            if (bigger.join() != media.join()) {        // negative crop: Media box must stay outside Crop box
+                setBox("Crop", crop);                   // pin crop so it can't follow the media box
+                setBox("Media", bigger);                // grow media
+                var now = doc.getPageBox("Crop", n);    // origin can shift, so measure it
+                var dx = now[0] - crop[0], dy = now[3] - crop[3];
+                want = [want[0] + dx, want[1] + dy, want[2] + dx, want[3] + dy];
+                grown++;
+            }
+            setBox("Crop", want);
+        });
+        // ---- save as + report ----
+        doc.saveAs({ cPath: PATH });
+        app.alert("Cropped " + jobs.length + " page(s)" + (grown ? ", Media box enlarged on " + grown : "") +
+                  ".\nSaved: " + FILE, 3);
+    } catch (err) {
+        app.alert("Failed, not saved:\n" + err, 1);
+    } finally {
+        doc.closeDoc(true);                             // true = no save prompt
+    }
+}},
+
+
+
+
+
 { name: "-" },
 { name: "add_Highlight_thisPage", run: function () {
     // rev 2026-10-10-h
@@ -628,3 +707,11 @@ actions.forEach(function (a) {
     groups[a.group].push(a.name);
 });
 var choice = app.popUpMenu.apply(app, menu);
+if (choice !== null) {
+    for (var j = 0; j < actions.length; j++) {
+        if (actions[j].name === choice) {
+            actions[j].run.call(this);
+            break;
+        }
+    }
+}
